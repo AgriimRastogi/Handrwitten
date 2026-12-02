@@ -56,7 +56,7 @@ def parse_args(args: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--margin-rule", action="store_true", help="Draw vertical red left margin line")
     parser.add_argument("--color", type=str, default="#1a1a2e", help="Ink color (hex or CSS color)")
     parser.add_argument("--width", type=float, default=1.6, help="Pen stroke width")
-    parser.add_argument("--line-width-chars", type=int, default=42, help="Wrap lines exceeding this character count")
+    parser.add_argument("--line-width-chars", type=int, default=28, help="Wrap lines exceeding this character count (28 chars fits standard notebook width)")
 
     # Generation Parameters
     parser.add_argument("--seed", type=int, default=None, help="Random seed for generation")

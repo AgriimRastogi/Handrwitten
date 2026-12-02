@@ -41,6 +41,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Sequence
+from xml.sax.saxutils import escape as xml_escape
 
 import numpy as np
 
@@ -344,7 +346,18 @@ class PageLayout:
     margin_rule: bool = False
     """Draw the vertical red margin line found in Indian school notebooks."""
 
+    double_margin: bool = False
+    """Draw a second vertical hairline beside margin_rule."""
+
     margin_rule_color: str = "#e8a0a0"
+
+    grid_spacing: float = 0.0
+    """Draw subtle graph/engineering grid lines when > 0."""
+
+    grid_color: str = "#e2e8f0"
+
+    label_color: str = "#64748b"
+    """Optional printed annotation text color above lines."""
 
     jitter_x: float = 2.5
     """Random horizontal wobble per line, in SVG units. Nobody starts every
@@ -358,11 +371,76 @@ class PageLayout:
     """Random per-line rotation in degrees. Small — this compounds visually."""
 
 
+def _dominant_color(colors: Sequence[str]) -> str:
+    """Pick the most frequent color among points belonging to a stroke."""
+    counts: dict[str, int] = {}
+    for c in colors:
+        counts[c] = counts.get(c, 0) + 1
+    return max(counts.items(), key=lambda kv: kv[1])[0]
+
+
+def _render_line_inner(
+    coords: np.ndarray,
+    style: InkStyle,
+    point_colors: Sequence[str] | None = None,
+) -> str:
+    """Emit SVG `<path>` elements for one line (single-color, variable-width, or inline multi-color)."""
+    has_pcolors = point_colors is not None and len(point_colors) == coords.shape[0]
+    if style.variable_width:
+        paths = _variable_width_paths(coords, style)
+        if not has_pcolors:
+            return "\n".join(
+                f'<path d="{d}" stroke="{style.color}" stroke-width="{w:.2f}" '
+                f'stroke-linecap="{style.linecap}" fill="none"/>'
+                for d, w in paths
+            )
+        seg_markup: list[str] = []
+        offset = 0
+        seg_idx = 0
+        for stroke in split_strokes(coords):
+            n = stroke.shape[0]
+            for i in range(n - 1):
+                if seg_idx < len(paths):
+                    d, w = paths[seg_idx]
+                    c = point_colors[offset + i]
+                    seg_markup.append(
+                        f'<path d="{d}" stroke="{c}" stroke-width="{w:.2f}" '
+                        f'stroke-linecap="{style.linecap}" fill="none"/>'
+                    )
+                    seg_idx += 1
+            offset += n
+        return "\n".join(seg_markup)
+
+    if has_pcolors:
+        stroke_paths: list[str] = []
+        offset = 0
+        for stroke in split_strokes(coords):
+            n = stroke.shape[0]
+            seg_colors = point_colors[offset : offset + n]
+            offset += n
+            color = _dominant_color(seg_colors) if seg_colors else style.color
+            d = path_data(stroke, bezier=style.bezier)
+            if d:
+                stroke_paths.append(
+                    f'<path d="{d}" stroke="{color}" stroke-width="{style.width}" '
+                    f'stroke-linecap="{style.linecap}" stroke-linejoin="round" fill="none"/>'
+                )
+        return "\n".join(stroke_paths)
+
+    return (
+        f'<path d="{path_data(coords, bezier=style.bezier)}" stroke="{style.color}" '
+        f'stroke-width="{style.width}" stroke-linecap="{style.linecap}" '
+        f'stroke-linejoin="round" fill="none"/>'
+    )
+
+
 def render_page(
     lines: list[np.ndarray],
     layout: PageLayout | None = None,
-    style: InkStyle | None = None,
+    style: InkStyle | Sequence[InkStyle] | None = None,
     seed: int | None = None,
+    point_colors: Sequence[Sequence[str] | None] | None = None,
+    line_labels: Sequence[str | None] | None = None,
 ) -> str:
     """Compose several lines into a single page SVG.
 
@@ -372,9 +450,19 @@ def render_page(
         One coordinate array per line, each already preprocessed (so they
         share a common scale — that is what ``normalize_scale`` buys you, and
         it is why no per-line rescaling happens here).
+    layout:
+        Page geometry (A4 dimensions, margins, notebook ruling).
+    style:
+        Single :class:`InkStyle` for uniform ink, or a sequence of
+        :class:`InkStyle` objects to color and style each line individually
+        (e.g. blue header, black body text, red margin corrections).
     seed:
         Seeds the layout jitter. Pass a fixed value when you want the same
         page twice (comparing two models, say); pass ``None`` for variety.
+    point_colors:
+        Optional per-line sequence of per-point hex colors for inline multi-color words.
+    line_labels:
+        Optional small printed captions drawn above each line's baseline.
 
     Returns
     -------
@@ -383,18 +471,41 @@ def render_page(
     layout mistake is visible rather than invisible.
     """
     layout = layout or PageLayout()
-    style = style or InkStyle()
+    if isinstance(style, (list, tuple)):
+        styles_list = list(style) if style else [InkStyle()]
+        base_style = styles_list[0]
+    else:
+        base_style = style or InkStyle()
+        styles_list = [base_style]
+
     rng = np.random.default_rng(seed)
 
     parts: list[str] = []
 
-    if style.background:
+    if base_style.background:
         parts.append(
             f'<rect x="0" y="0" width="{layout.width}" height="{layout.height}" '
-            f'fill="{style.background}"/>'
+            f'fill="{base_style.background}"/>'
         )
 
     # ── paper furniture, drawn first so ink sits on top ──
+    if layout.grid_spacing > 0.0:
+        gs = layout.grid_spacing
+        x_g = gs
+        while x_g < layout.width:
+            parts.append(
+                f'<line x1="{x_g:.1f}" y1="0" x2="{x_g:.1f}" y2="{layout.height:.1f}" '
+                f'stroke="{layout.grid_color}" stroke-width="0.5"/>'
+            )
+            x_g += gs
+        y_g = gs
+        while y_g < layout.height:
+            parts.append(
+                f'<line x1="0" y1="{y_g:.1f}" x2="{layout.width:.1f}" y2="{y_g:.1f}" '
+                f'stroke="{layout.grid_color}" stroke-width="0.5"/>'
+            )
+            y_g += gs
+
     if layout.ruled:
         y = layout.margin_top
         while y < layout.height - 20:
@@ -411,39 +522,41 @@ def render_page(
             f'x2="{layout.margin_left - 14:.1f}" y2="{layout.height}" '
             f'stroke="{layout.margin_rule_color}" stroke-width="1.1"/>'
         )
+        if layout.double_margin:
+            parts.append(
+                f'<line x1="{layout.margin_left - 17.5:.1f}" y1="0" '
+                f'x2="{layout.margin_left - 17.5:.1f}" y2="{layout.height}" '
+                f'stroke="{layout.margin_rule_color}" stroke-width="0.65"/>'
+            )
 
     # ── the handwriting ──
     for i, coords in enumerate(lines):
+        baseline_y = layout.margin_top + i * layout.line_height
+        label = line_labels[i] if (line_labels is not None and i < len(line_labels)) else None
+        if label:
+            parts.append(
+                f'<text x="{layout.margin_left:.1f}" y="{baseline_y - layout.line_height * 0.54:.1f}" '
+                f'font-family="sans-serif" font-size="10.5" font-weight="600" '
+                f'letter-spacing="0.2" fill="{layout.label_color}">{xml_escape(label)}</text>'
+            )
+
         if coords.shape[0] == 0:
             continue
 
-        baseline_y = layout.margin_top + i * layout.line_height
+        cur_style = styles_list[i % len(styles_list)]
+        line_pcolors = (
+            point_colors[i]
+            if (point_colors is not None and i < len(point_colors))
+            else None
+        )
         min_x, _, _, _ = bounding_box(coords)
 
-        # Shift so the line starts at the left margin. Without this, lines
-        # inherit whatever absolute x the model happened to start at and the
-        # left edge of the page looks ragged in a way that reads as broken
-        # rather than human.
+        # Shift so the line starts at the left margin.
         dx = layout.margin_left - min_x + float(rng.normal(0.0, layout.jitter_x))
         dy = baseline_y + float(rng.normal(0.0, layout.jitter_baseline))
         rotation = float(rng.normal(0.0, layout.jitter_rotation))
 
-        if style.variable_width:
-            inner = "\n".join(
-                f'<path d="{d}" stroke="{style.color}" stroke-width="{w:.2f}" '
-                f'stroke-linecap="{style.linecap}" fill="none"/>'
-                for d, w in _variable_width_paths(coords, style)
-            )
-        else:
-            inner = (
-                f'<path d="{path_data(coords, bezier=style.bezier)}" stroke="{style.color}" '
-                f'stroke-width="{style.width}" stroke-linecap="{style.linecap}" '
-                f'stroke-linejoin="round" fill="none"/>'
-            )
-
-        # rotate() after translate() pivots about the line's own start point,
-        # which is what a hand does. Rotating about the page origin would
-        # swing the line across the page.
+        inner = _render_line_inner(coords, cur_style, point_colors=line_pcolors)
         parts.append(
             f'<g transform="translate({dx:.2f},{dy:.2f}) rotate({rotation:.2f})">'
             f"{inner}</g>"

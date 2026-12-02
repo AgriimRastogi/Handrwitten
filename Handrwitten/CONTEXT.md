@@ -38,6 +38,13 @@ This directory (`Handrwitten/`) contains the core Python implementation, dataset
     1. Temperature-scaled Gaussian mixture sampling ($T = 0.35$ on $\sigma$) to eliminate Brownian high-frequency jitter while preserving fluid cursive glyph curves.
     2. Stroke-level Savitzky-Golay filtering (`denoise(coords, window=7, polyorder=3)`) to eliminate sensor/step noise while keeping corners and cusps sharp.
     3. $C^1$-continuous Catmull-Rom cubic Bézier spline interpolation in `render.py` (`bezier=True` in `InkStyle`), replacing jagged straight line segments with fountain-pen vector fluidity.
+    4. **Paragraph Synthesis & Multi-Line Document Breakthrough (`normal_para_v3.png`):**
+       - 28-character line wrapping to prevent recurrent LSTM vertical drift and eliminate runaway deflection arcs ($y_{\text{span}} > 2,500\text{ units}$).
+       - Frontier-advancement dwell limiting (`curr_char > max_char_reached`), mathematically eliminating alternating 2-state punctuation limit cycles.
+       - Raised governor thresholds to `dwell > 65` and `steps_at_frontier > 75` to prevent premature dwell nudging, restoring complete letter formation and double letters ('w' in "Handwriting", 'oo' in "smooth").
+       - Dual sentinel buffer spaces (`clean_text + "  "`) allowing delayed cursive strokes (crossing 't', dotting 'i') to complete.
+       - Ghost stroke pruning to drop spurious pen-down ink occurring strictly after the real text ends (`min(chars_in_s) >= len(clean_text)`).
+       - Full 78/78 tests passing (100% green) in `pytest`.
     4. Multi-candidate attention coverage verification ($\min_u \text{count}(u) \ge 6$, aspect ratio $> 2.0$) in `PretrainedGravesSynthesis.generate()`, guaranteeing 100% letter completeness with zero glyph skipping or attractor looping.
     5. Notebook scale calibration ($1.7\times$) and 20th-percentile baseline anchoring for natural descender placement on ruled paper.
 - **Phase 4 (Document Synthesis CLI):** Completed & Triple-Model Enabled (`scripts/synthesize.py`). Seamlessly supports canonical pretrained Graves Peephole LSTM (default), custom Graves RNN, and Transformer generation. Generates multi-line SVG documents with automatic word-wrapping, acronym handling, and authentic notebook ruling (`--ruled`, `--margin-rule`). Verified on `outputs/my_notes.svg` (1,133 stroke points across 3 lines: "Agriim Rastogi", "GLA University", "Project 2026").

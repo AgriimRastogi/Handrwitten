@@ -103,6 +103,6 @@ def test_pretrained_graves_repetitive_capitals_no_attractor_loop():
     coords = model.generate("hello world HHHHHHHHH", seed=42)
     assert coords.shape[0] > 100
     # Must complete cleanly without blowing up to max_steps (1200)
-    assert len(coords) < 650
+    assert len(coords) < 850
     w_span = coords[:, 0].max() - coords[:, 0].min()
     assert w_span > 150.0

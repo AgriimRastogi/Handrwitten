@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AR Handwriting Studio — Autoregressive Stroke Synthesis</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231b4332' stroke-width='2.2'><line x1='12' y1='3' x2='12' y2='15'></line><polyline points='7 10 12 15 17 10'></polyline><line x1='4' y1='20' x2='20' y2='20'></line></svg>">
+</head>
+<body>
+
+  <!-- Top Bar Controls -->
+  <header>
+    <div class="brand-actions">
+      <button id="download-btn" title="Download SVG Vector Stroke" aria-label="Download SVG">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <line x1="4" y1="20" x2="20" y2="20"></line>
+        </svg>
+      </button>
+      <span id="mode-badge" class="mode-badge" title="Switch automatically when \\codes are detected">Plain Mode</span>
+    </div>
+
+    <!-- Sliders, Style Dropdown & Syntax Toggle -->
+    <div class="controls-group">
+      <div class="control-item">
+        <label for="speed-slider">Speed:</label>
+        <input type="range" id="speed-slider" min="0.5" max="10.0" step="0.1" value="3.5" title="Animation drawing speed (10 = instant)">
+      </div>
+
+      <div class="control-item">
+        <label for="legibility-slider">Legibility:</label>
+        <input type="range" id="legibility-slider" min="0.0" max="2.5" step="0.05" value="0.75" title="Model bias: 0 = unbiased, higher = neater">
+      </div>
+
+      <div class="control-item">
+        <label for="width-slider">Stroke Width:</label>
+        <input type="range" id="width-slider" min="0.3" max="3.5" step="0.05" value="1.35" title="Default ink stroke thickness">
+      </div>
+
+      <div class="control-item">
+        <label for="style-select" title="Deterministic RNG seed preset (1-9) or random (-); does not select a writer identity">Seed Preset:</label>
+        <select id="style-select" title="Fixed RNG seed preset (1->44, 2->54, 3->23, ..., 9->21) or random (-)">
+          <option value="-">-</option>
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5">5</option>
+          <option value="6">6</option>
+          <option value="7">7</option>
+          <option value="8">8</option>
+          <option value="9" selected>9</option>
+        </select>
+      </div>
+
+      <div class="control-item toggle-item" title="Toggle notebook ruled lines">
+        <input type="checkbox" id="ruled-toggle">
+        <label for="ruled-toggle" class="checkbox-label">Ruled</label>
+      </div>
+
+      <button id="codes-toggle-btn" class="codes-btn" type="button" aria-expanded="false" title="Optional backslash escape codes for colors, layouts & styles">
+        <span class="mono-pill">{ \ }</span> Codes
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div id="workspace-shell">
+    <main id="canvas-wrapper">
+      <div id="canvas-container">
+        <!-- Synthesized SVG injected here -->
+      </div>
+    </main>
+
+    <!-- Collapsible Escape-Sequence Customization Drawer -->
+    <aside id="codes-drawer" class="codes-drawer" aria-hidden="true">
+      <div class="drawer-header">
+        <div>
+          <h3>Inline Escape Codes</h3>
+          <p class="drawer-sub">Optional backslash customization — plain text needs nothing.</p>
+        </div>
+        <button id="codes-close-btn" type="button" aria-label="Close code panel">&times;</button>
+      </div>
+
+      <div class="drawer-section">
+        <span class="section-kicker">PRESET TEMPLATES</span>
+        <div class="preset-grid">
+          <button type="button" class="preset-chip" data-preset="plain">Plain Line</button>
+          <button type="button" class="preset-chip" data-preset="study">Study Notes</button>
+          <button type="button" class="preset-chip" data-preset="ledger">Double Margin Cream</button>
+          <button type="button" class="preset-chip" data-preset="forest">Forest Dark Ink</button>
+          <button type="button" class="preset-chip" data-preset="blueprint">Grid Blueprint</button>
+          <button type="button" class="preset-chip" data-preset="primed">IAM Writer Primed</button>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <span class="section-kicker">CLICK TO INSERT ESCAPE AT CURSOR</span>
+        <div id="snippet-chips" class="snippet-grid">
+          <button type="button" class="snippet-chip" data-insert="\c{crimson}highlighted\c{}">\c{color}...\c{}</button>
+          <button type="button" class="snippet-chip" data-insert="\w{2.2} ">\w{2.2}</button>
+          <button type="button" class="snippet-chip" data-insert="\vwidth{0.45} ">\vwidth{0.45}</button>
+          <button type="button" class="snippet-chip" data-insert="\s{2} ">\s{2}</button>
+          <button type="button" class="snippet-chip" data-insert="\seed{54} ">\seed{54}</button>
+          <button type="button" class="snippet-chip" data-insert="\b{1.1} ">\b{1.1}</button>
+          <button type="button" class="snippet-chip" data-insert="\label{Q1.} ">\label{Q1.}</button>
+          <button type="button" class="snippet-chip" data-insert="\align{center} ">\align{center}</button>
+          <button type="button" class="snippet-chip" data-insert="\scale{1.25} ">\scale{1.25}</button>
+          <button type="button" class="snippet-chip" data-insert="\indent{24} ">\indent{24}</button>
+          <button type="button" class="snippet-chip" data-insert="\double_margin ">\double_margin</button>
+          <button type="button" class="snippet-chip" data-insert="\grid{20} ">\grid{20}</button>
+          <button type="button" class="snippet-chip" data-insert="\paper{cream} ">\paper{cream}</button>
+          <button type="button" class="snippet-chip" data-insert="\prime{a01-000u} ">\prime{a01-000u}</button>
+          <button type="button" class="snippet-chip" data-insert="\br&#10;">\br</button>
+        </div>
+      </div>
+
+      <div class="drawer-section drawer-ref">
+        <span class="section-kicker">ESCAPE SYNTAX REFERENCE</span>
+        <ul id="syntax-list" class="syntax-list">
+          <!-- Populated from /api/syntax -->
+        </ul>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Bottom Monospace Input Bar (auto-expands cleanly for multi-line scripts) -->
+  <footer id="input-bar">
+    <textarea
+      id="text-input"
+      rows="1"
+      placeholder="Type plain text, or use \c{blue}escape codes\c{} (Shift+Enter for new line, Enter to write)..."
+      maxlength="4000"
+      autocomplete="off"
+      spellcheck="false"
+    >Hello World!</textarea>
+    <button id="write-btn" type="button">Write!</button>
+  </footer>
+
+  <!-- Toast Notification -->
+  <div id="toast"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

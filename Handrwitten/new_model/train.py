@@ -43,6 +43,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--guided-weight", type=float, default=1.0, help="Weight for monotonic alignment loss")
     parser.add_argument("--num-workers", type=int, default=0, help="DataLoader subprocess workers")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu", help="Target compute device")
+    parser.add_argument("--resume", type=str, default=None, help="Path to checkpoint to resume training from")
     return parser.parse_args()
 
 
@@ -248,9 +249,18 @@ def main():
     logger.info(f"Checkpoints will be saved to: {ckpt_dir.resolve()}")
     logger.info("=" * 60)
 
+    start_epoch = 1
     best_val_loss = float("inf")
+    if args.resume:
+        resume_path = Path(args.resume)
+        if resume_path.is_file():
+            ckpt = torch.load(resume_path, map_location=device)
+            model.load_state_dict(ckpt["model_state_dict"])
+            start_epoch = ckpt.get("epoch", 0) + 1
+            best_val_loss = ckpt.get("val_loss", float("inf"))
+            logger.info(f"Resumed from {resume_path} at epoch {start_epoch} (val_loss: {best_val_loss:.4f})")
 
-    for epoch in range(1, args.epochs + 1):
+    for epoch in range(start_epoch, args.epochs + 1):
         t0 = time.time()
         train_metrics = train_one_epoch(model, train_loader, criterion, optimizer, device, use_amp, scaler)
         val_metrics = evaluate(model, val_loader, criterion, device)
